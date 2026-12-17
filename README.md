@@ -102,7 +102,7 @@ This project is a fork of RSDKv4+, which was used to update the mobile remakes o
 
 The RSDKv4 engine loads RSDKv3 `.rsdk` archives through compatibility adapters for archive access, GameConfig, stage configuration, Act layouts, background layers, and bytecode. V3 opcodes and legacy operand layouts are adapted to the v4 script engine; the project does not include or dispatch to a separate RSDKv3 runtime.
 
-Initial compatibility has been smoke-tested with `SonicCD.rsdk`, including title startup and R11A Act 1 asset loading and object-script initialization. `ObjectPlayerInteraction` events and `PlayerObjectCollision` calls are routed through the existing script engine; full gameplay and multiplayer interaction remain under validation.
+Initial compatibility has been smoke-tested with `SonicCD.rsdk`, including title startup and R11A Act 1 asset loading and object-script initialization. `ObjectPlayerInteraction` events and `PlayerObjectCollision` calls are routed through the existing script engine; full gameplay and multiplayer interaction remain under testing.
 
 ## Embedded GIF palettes
 
