@@ -258,11 +258,9 @@ forceHardReset = 0
 LoadScene()
 ```
 
-## The link below is a link which leads to a fork of the RSDK Wiki, featuring documentation on v4+. If you wish to use this engine then please take a look at what we have to offer. Do note that it is still WIP and will be updated overtime.
-https://prodnw.github.io/RSDK-Modding-Wiki-v4-Plus/
-
 # Fork Credits
- * 
+ * prodnw for rsdkv4-plus
+ * Random Sonic Modder for the engine
 
 # **SUPPORT THE OFFICIAL RELEASE OF SONIC 1 & 2**
 + Without assets from the official releases, this decompilation will not run.
