@@ -577,8 +577,3 @@ You can find the FAQ [here](./FAQ.md).
 
 # Contact:
 Join the [Retro Engine Modding Discord Server](https://dc.railgun.works/retroengine) for any extra questions you may need to know about the decompilation or modding it.
-
-# For modders:
-Add "UseEmbeddedGIFPalettes = true" if you automatically want your sprites to use the embedded gif palletes instead of manually adding them in .act files. Otherwise turn true into false when you want to use your mod's .act files.
-
-Please report any issues
