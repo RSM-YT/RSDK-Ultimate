@@ -108,7 +108,7 @@ Initial compatibility has been smoke-tested with `SonicCD.rsdk`, including title
 
 Mods can add `UseEmbeddedGIFPalettes=true` to their root `mod.ini` to render GIF sprite sheets and stage tile art with each GIF's embedded color table instead of the active player or level palette. This is disabled by default. When enabled by any active mod, it applies to GIF art across the active mod stack, so palette cycling and recoloring do not affect those images.
 
-## Script variables // feel like removing this. Unless someone proves me of it's use.
+## Script variables
 
 Declare mutable variables at the top level of an RSDK script, before its events or functions. Their names are available throughout the compiled scripts; use each name only once.
 
@@ -135,7 +135,7 @@ eventObjectUpdate
 endevent
 ```
 
-## LoadSpriteAnimation2 // might remove this as proven useless.
+## LoadSpriteAnimation2
 
 `LoadSpriteAnimation2(path, scope)` loads an animation file from `Data/Sprites/` and assigns it to the current object script. `path` is relative to that directory. Use `SCOPE_GLOBAL` to keep the animation loaded across stage changes, or `SCOPE_STAGE` to clear it with stage assets. The function places the loaded animation ID in `checkResult`, or `-1` if loading fails.
 
@@ -260,12 +260,12 @@ LoadScene()
 
 # Fork Credits
  * prodnw for rsdkv4-plus
- * Random Sonic Modder for the engine
+ * Random Sonic Modder for the modified Fork
 
-# **SUPPORT THE OFFICIAL RELEASE OF SONIC 1 & 2**
+# **SUPPORT THE OFFICIAL RELEASE OF SONIC 1 & 2 & CD**
 + Without assets from the official releases, this decompilation will not run.
 
-+ You can get official releases of Sonic 1 & Sonic 2 from:
++ You can get official releases of Sonic 1 & Sonic 2 & Sonic CD from:
   * Windows
     * Via Steam, from [Sonic Origins](https://store.steampowered.com/app/1794960)
     * Via the Epic Games Store, from [Sonic Origins](https://store.epicgames.com/en-US/p/sonic-origins)
@@ -274,7 +274,7 @@ LoadScene()
   * Android, Via Google Play or Amazon
     * Note that the mobile releases have been delisted. However, if you have downloaded one of these releases in the past, you can redownload it at any time in your device or store account's purchase history.
 
-Even if your platform isn't supported by the official releases, you **must** buy or officially download it for the assets (you don't need to run the official release, you just need the game assets). See [here](https://rsdkmodding.com/Guides/Games/Sonic1-2/Datapack/) for a guide on how to find the required assets from your legally obtained copy/copies of the game(s).
+Even if your platform isn't supported by the official releases, you **must** buy or officially download it for the assets (you don't need to run the official release, you just need the game assets). See [here](https://rsdkmodding.com/Guides/Games/Sonic1-2/Datapack/) and [here](https://rsdkmodding.com/Guides/Games/SonicCD/Datapack/) for a guide on how to find the required assets from your legally obtained copy/copies of the game(s).
 
 If you want to transfer your save(s) from the official mobile version(s), the **Android pre-forever** file path is `Android/data/com.sega.sonic1 or 2/SGame.bin` (other versions may have different file paths). Copy that file as `SData.bin` into `%LOCALAPPDATA%\Sonic 1` or `%LOCALAPPDATA%\Sonic 2` on Windows, depending on the game. On other platforms, copy it into the decompilation's folder.
 
@@ -293,6 +293,7 @@ If you want to transfer your save(s) from the official mobile version(s), the **
   * `F8` and `F9` will visualize touch screen and object hitboxes.
   * `F10` will activate a palette overlay that shows the game's 8 internal palettes in real time.
 * Added the idle screen dimming feature from Sonic Mania Plus, as well as allowing the user to disable it or set how long it takes for the screen to dim.
+* You can now sort mod priority in the dev menu by holding shift + up/down keys
 
 # (WINDOWS) Note
 To run the EXE files, you need to have the [C++ Redistribute](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170#latest-supported-redistributable-version) installed.
@@ -567,11 +568,6 @@ To use the server, open your console/shell in the folder [Server.py](./Server/Se
 
 # FAQ
 You can find the FAQ [here](./FAQ.md).
-
-# Special Thanks
-* [st×tic](https://github.com/stxticOVFL) for helping me fix bugs, tweaking up my sometimes sloppy code and generally being really helpful and fun to work with on this project.
-* [biscuitball425](https://github.com/biscuitball425): for creating the header logo along with similar assets.
-* Everyone in the [Retro Engine Modding Server](https://dc.railgun.works/retroengine) for being supportive of me and for giving me a place to show off these things that I've found.
 
 # Contact:
 Join the [Retro Engine Modding Discord Server](https://dc.railgun.works/retroengine) for any extra questions you may need to know about the decompilation or modding it.
