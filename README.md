@@ -2,7 +2,7 @@
 
 A complete decompilation of Retro Engine v4 and the menus from Sonic 1 and 2 (2013).
 
-This project is a fork of RSDKv4, which was used to develop the mobile remakes of Sonic 1 and 2 (2013) and aims to improve many already existing functions and add a big variety of new ones.
+This project is a fork of RSDKv4+, which was used to update the mobile remakes of Sonic 1 and 2 (2013) and aims to improve many already existing functions and add a big variety of new ones.
 
 # **LIST OF THE NEW FEATURES & CHANGES (A MORE DETAILED CHANGELOG WILL BE PROVIDED SOON)** //Variables kept for legacy mods.
  * SteamAPI has been implemented. If you own Sonic Origins on Steam, Origins features will be enabled and if you own Sonic Origins Plus you can play as Amy! (can be toggled, see [here](#compiling))
