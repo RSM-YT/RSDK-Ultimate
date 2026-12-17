@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for contributing to RSDK Ultimate.
+Thank you for contributing to RSDKv4 Plus.
 
 ## Before contributing
 

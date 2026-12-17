@@ -1,0 +1,18 @@
+#ifndef SPRITE_H
+#define SPRITE_H
+
+int AddGraphicsFile(const char *filePath);
+int AddSystemGraphicsFile(const char *filePath);
+void RemoveGraphicsFile(const char *filePath, int sheetID);
+
+int LoadBMPFile(const char *filePath, byte sheetID);
+int LoadGIFFile(const char *filePath, byte sheetID);
+int LoadGFXFile(const char *filePath, byte sheetID);
+int LoadRSVFile(const char *filePath, byte sheetID);
+int LoadPVRFile(const char *filePath, byte sheetID);
+
+void ReadGifPictureData(int width, int height, bool interlaced, byte *gfxData, int offset);
+void ReadGIFImageDataWithPalette(int width, int height, byte *gfxData, int offset, PaletteEntry *palette32, ushort *palette,
+                                 bool *hasPalette, bool *hasTransparency);
+
+#endif // !SPRITE_H

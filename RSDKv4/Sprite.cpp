@@ -1,0 +1,661 @@
+#include "RetroEngine.hpp"
+
+struct GifDecoder {
+    int depth;
+    int clearCode;
+    int eofCode;
+    int runningCode;
+    int runningBits;
+    int prevCode;
+    int currentCode;
+    int maxCodePlusOne;
+    int stackPtr;
+    int shiftState;
+    int fileState;
+    int position;
+    int bufferSize;
+    uint shiftData;
+    uint pixelCount;
+    byte buffer[256];
+    byte stack[4096];
+    byte suffix[4096];
+    uint prefix[4096];
+};
+
+const int LOADING_IMAGE = 0;
+const int LOAD_COMPLETE = 1;
+const int LZ_MAX_CODE   = 4095;
+const int LZ_BITS       = 12;
+const int FIRST_CODE    = 4097;
+const int NO_SUCH_CODE  = 4098;
+
+GifDecoder gifDecoder;
+int codeMasks[] = { 0, 1, 3, 7, 15, 31, 63, 127, 255, 511, 1023, 2047, 4095 };
+
+int ReadGifCode(void);
+byte ReadGifByte(void);
+byte TraceGifPrefix(uint *prefix, int code, int clearCode);
+
+void InitGifDecoder()
+{
+    byte code = 0;
+    FileRead(&code, 1);
+    gifDecoder.fileState      = LOADING_IMAGE;
+    gifDecoder.position       = 0;
+    gifDecoder.bufferSize     = 0;
+    gifDecoder.buffer[0]      = 0;
+    gifDecoder.depth          = code;
+    gifDecoder.clearCode      = 1 << code;
+    gifDecoder.eofCode        = gifDecoder.clearCode + 1;
+    gifDecoder.runningCode    = gifDecoder.eofCode + 1;
+    gifDecoder.runningBits    = code + 1;
+    gifDecoder.maxCodePlusOne = 1 << gifDecoder.runningBits;
+    gifDecoder.stackPtr       = 0;
+    gifDecoder.prevCode       = NO_SUCH_CODE;
+    gifDecoder.shiftState     = 0;
+    gifDecoder.shiftData      = 0;
+    for (int i = 0; i <= LZ_MAX_CODE; ++i) gifDecoder.prefix[i] = (byte)NO_SUCH_CODE;
+}
+void ReadGifLine(byte *line, int length, int offset)
+{
+    int i         = 0;
+    int stackPtr  = gifDecoder.stackPtr;
+    int eofCode   = gifDecoder.eofCode;
+    int clearCode = gifDecoder.clearCode;
+    int prevCode  = gifDecoder.prevCode;
+    if (stackPtr != 0) {
+        while (stackPtr != 0) {
+            if (i >= length)
+                break;
+            line[offset++] = gifDecoder.stack[--stackPtr];
+            i++;
+        }
+    }
+    while (i < length) {
+        int gifCode = ReadGifCode();
+        if (gifCode == eofCode) {
+            if (i != length - 1 || gifDecoder.pixelCount != 0)
+                return;
+            i++;
+        }
+        else {
+            if (gifCode == clearCode) {
+                for (int p = 0; p <= LZ_MAX_CODE; p++) gifDecoder.prefix[p] = NO_SUCH_CODE;
+                gifDecoder.runningCode    = gifDecoder.eofCode + 1;
+                gifDecoder.runningBits    = gifDecoder.depth + 1;
+                gifDecoder.maxCodePlusOne = 1 << gifDecoder.runningBits;
+                prevCode                  = (gifDecoder.prevCode = NO_SUCH_CODE);
+            }
+            else {
+                if (gifCode < clearCode) {
+                    line[offset] = (byte)gifCode;
+                    offset++;
+                    i++;
+                }
+                else {
+                    if (gifCode < 0 || gifCode > LZ_MAX_CODE)
+                        return;
+
+                    int code = 0;
+                    if (gifDecoder.prefix[gifCode] == NO_SUCH_CODE) {
+                        if (gifCode != gifDecoder.runningCode - 2)
+                            return;
+
+                        code                                          = prevCode;
+                        gifDecoder.suffix[gifDecoder.runningCode - 2] = gifDecoder.stack[stackPtr++] =
+                            TraceGifPrefix(gifDecoder.prefix, prevCode, clearCode);
+                    }
+                    else {
+                        code = gifCode;
+                    }
+                    int c = 0;
+                    while (c++ <= LZ_MAX_CODE && code > clearCode && code <= LZ_MAX_CODE) {
+                        gifDecoder.stack[stackPtr++] = gifDecoder.suffix[code];
+                        code                         = gifDecoder.prefix[code];
+                    }
+                    if (c >= LZ_MAX_CODE || code > LZ_MAX_CODE)
+                        return;
+
+                    gifDecoder.stack[stackPtr++] = (byte)code;
+                    while (stackPtr != 0 && i++ < length) line[offset++] = gifDecoder.stack[--stackPtr];
+                }
+                if (prevCode != NO_SUCH_CODE) {
+                    if (gifDecoder.runningCode < 2 || gifDecoder.runningCode > FIRST_CODE)
+                        return;
+
+                    gifDecoder.prefix[gifDecoder.runningCode - 2] = prevCode;
+                    if (gifCode == gifDecoder.runningCode - 2)
+                        gifDecoder.suffix[gifDecoder.runningCode - 2] = TraceGifPrefix(gifDecoder.prefix, prevCode, clearCode);
+                    else
+                        gifDecoder.suffix[gifDecoder.runningCode - 2] = TraceGifPrefix(gifDecoder.prefix, gifCode, clearCode);
+                }
+                prevCode = gifCode;
+            }
+        }
+    }
+    gifDecoder.prevCode = prevCode;
+    gifDecoder.stackPtr = stackPtr;
+}
+
+int ReadGifCode()
+{
+    while (gifDecoder.shiftState < gifDecoder.runningBits) {
+        byte b = ReadGifByte();
+        gifDecoder.shiftData |= (uint)((uint)b << gifDecoder.shiftState);
+        gifDecoder.shiftState += 8;
+    }
+    int code = (gifDecoder.shiftData & codeMasks[gifDecoder.runningBits]);
+    gifDecoder.shiftData >>= gifDecoder.runningBits;
+    gifDecoder.shiftState -= gifDecoder.runningBits;
+    if (++gifDecoder.runningCode > gifDecoder.maxCodePlusOne && gifDecoder.runningBits < LZ_BITS) {
+        gifDecoder.maxCodePlusOne <<= 1;
+        gifDecoder.runningBits++;
+    }
+    return code;
+}
+
+byte ReadGifByte()
+{
+    byte c = 0;
+    if (gifDecoder.fileState == LOAD_COMPLETE)
+        return c;
+
+    byte b;
+    if (gifDecoder.position == gifDecoder.bufferSize) {
+        FileRead(&b, 1);
+        gifDecoder.bufferSize = (int)b;
+        if (gifDecoder.bufferSize == 0) {
+            gifDecoder.fileState = LOAD_COMPLETE;
+            return c;
+        }
+        FileRead(gifDecoder.buffer, gifDecoder.bufferSize);
+        b                   = gifDecoder.buffer[0];
+        gifDecoder.position = 1;
+    }
+    else {
+        b = gifDecoder.buffer[gifDecoder.position++];
+    }
+    return b;
+}
+
+byte TraceGifPrefix(uint *prefix, int code, int clearCode)
+{
+    int i = 0;
+    while (code > clearCode && i++ <= LZ_MAX_CODE) code = prefix[code];
+
+    return code;
+}
+void ReadGifPictureData(int width, int height, bool interlaced, byte *gfxData, int offset)
+{
+    int initialRow[] = { 0, 4, 2, 1 };
+    int rowInc[]     = { 8, 8, 4, 2 };
+    InitGifDecoder();
+    if (interlaced) {
+        for (int p = 0; p < 4; ++p) {
+            for (int y = initialRow[p]; y < height; y += rowInc[p]) ReadGifLine(gfxData, width, y * width + offset);
+        }
+    }
+    else {
+        for (int y = 0; y < height; ++y) ReadGifLine(gfxData, width, y * width + offset);
+    }
+}
+
+int AddGraphicsFile(const char *filePath)
+{
+    char sheetPath[0x100];
+
+    StrCopy(sheetPath, "Data/Sprites/");
+    StrAdd(sheetPath, filePath);
+    int sheetID = 0;
+    while (StrLength(gfxSurface[sheetID].fileName) > 0) {
+        if (StrComp(gfxSurface[sheetID].fileName, sheetPath))
+            return sheetID;
+        if (++sheetID == SURFACE_COUNT) // Max Sheet cnt
+            return 0;
+    }
+    byte fileExtension = (byte)sheetPath[(StrLength(sheetPath) - 1) & 0xFF];
+    switch (fileExtension) {
+        case 'f': LoadGIFFile(sheetPath, sheetID); break;
+        case 'p': LoadBMPFile(sheetPath, sheetID); break;
+        case 'r': LoadPVRFile(sheetPath, sheetID); break;
+        case 'v': LoadRSVFile(sheetPath, sheetID); break;
+        case 'x': LoadGFXFile(sheetPath, sheetID); break;
+    }
+
+    return sheetID;
+}
+
+int AddSystemGraphicsFile(const char *filePath)
+{
+    int sheetID = 0;
+    while (StrLength(gfxSurface[sheetID].fileName) > 0) {
+        if (StrComp(gfxSurface[sheetID].fileName, filePath))
+            return sheetID;
+        if (++sheetID == SURFACE_COUNT) // Max Sheet cnt
+            return 0;
+    }
+    LoadGIFFile(filePath, sheetID);
+
+    return sheetID;
+}
+
+void RemoveGraphicsFile(const char *filePath, int sheetID)
+{
+    if (sheetID < 0) {
+        for (int i = 0; i < SURFACE_COUNT; ++i) {
+            if (StrLength(gfxSurface[i].fileName) > 0 && StrComp(gfxSurface[i].fileName, filePath))
+                sheetID = i;
+        }
+    }
+
+    if (sheetID >= 0 && StrLength(gfxSurface[sheetID].fileName)) {
+        StrCopy(gfxSurface[sheetID].fileName, "");
+        int dataPosStart = gfxSurface[sheetID].dataPosition;
+        int dataPosEnd   = gfxSurface[sheetID].dataPosition + gfxSurface[sheetID].height * gfxSurface[sheetID].width;
+        for (int i = GFXDATA_SIZE - dataPosEnd; i > 0; --i) graphicData[dataPosStart++] = graphicData[dataPosEnd++];
+        gfxDataPosition -= gfxSurface[sheetID].height * gfxSurface[sheetID].width;
+        for (int i = 0; i < SURFACE_COUNT; ++i) {
+            if (gfxSurface[i].dataPosition > gfxSurface[sheetID].dataPosition)
+                gfxSurface[i].dataPosition -= gfxSurface[sheetID].height * gfxSurface[sheetID].width;
+        }
+    }
+}
+
+int LoadBMPFile(const char *filePath, byte sheetID)
+{
+    FileInfo info;
+    if (LoadFile(filePath, &info)) {
+        GFXSurface *surface = &gfxSurface[sheetID];
+        StrCopy(surface->fileName, filePath);
+        surface->hasGIFPalette = false;
+
+        byte fileBuffer = 0;
+
+        SetFilePosition(18);
+        FileRead(&fileBuffer, 1);
+        surface->width = fileBuffer;
+        FileRead(&fileBuffer, 1);
+        surface->width |= fileBuffer << 8;
+        FileRead(&fileBuffer, 1);
+        surface->width |= fileBuffer << 16;
+        FileRead(&fileBuffer, 1);
+        surface->width |= fileBuffer << 24;
+
+        FileRead(&fileBuffer, 1);
+        surface->height = fileBuffer;
+        FileRead(&fileBuffer, 1);
+        surface->height |= fileBuffer << 8;
+        FileRead(&fileBuffer, 1);
+        surface->height |= fileBuffer << 16;
+        FileRead(&fileBuffer, 1);
+        surface->height |= fileBuffer << 24;
+
+        SetFilePosition(info.vfileSize - surface->height * surface->width);
+        surface->dataPosition = gfxDataPosition;
+        byte *gfxData         = &graphicData[surface->dataPosition + surface->width * (surface->height - 1)];
+        for (int y = 0; y < surface->height; ++y) {
+            for (int x = 0; x < surface->width; ++x) {
+                FileRead(&fileBuffer, 1);
+                *gfxData++ = fileBuffer;
+            }
+            gfxData -= 2 * surface->width;
+        }
+        gfxDataPosition += surface->height * surface->width;
+
+#if RETRO_SOFTWARE_RENDER
+        surface->widthShift = 0;
+        int w               = surface->width;
+        while (w > 1) {
+            w >>= 1;
+            ++surface->widthShift;
+        }
+#endif
+
+        if (gfxDataPosition >= GFXDATA_SIZE) {
+            gfxDataPosition = 0;
+            PrintLog("WARNING: Exceeded max image size! Make the size shorter!");
+        }
+
+        CloseFile();
+        return true;
+    }
+    return false;
+}
+int LoadGIFFile(const char *filePath, byte sheetID)
+{
+    FileInfo info;
+    if (LoadFile(filePath, &info)) {
+        GFXSurface *surface = &gfxSurface[sheetID];
+        StrCopy(surface->fileName, filePath);
+        surface->hasGIFPalette = false;
+
+        byte fileBuffer = 0;
+
+        SetFilePosition(6); // GIF89a
+        FileRead(&fileBuffer, 1);
+        surface->width = fileBuffer;
+        FileRead(&fileBuffer, 1);
+        surface->width |= fileBuffer << 8;
+        FileRead(&fileBuffer, 1);
+        surface->height = fileBuffer;
+        FileRead(&fileBuffer, 1);
+        surface->height |= fileBuffer << 8;
+
+        surface->dataPosition = gfxDataPosition;
+
+#if RETRO_SOFTWARE_RENDER
+        surface->widthShift = 0;
+        int w               = surface->width;
+        while (w > 1) {
+            w >>= 1;
+            ++surface->widthShift;
+        }
+#endif
+
+        gfxDataPosition += surface->width * surface->height;
+        if (gfxDataPosition < GFXDATA_SIZE) {
+            if (useEmbeddedGIFPalettes) {
+                bool hasTransparency = false;
+                ReadGIFImageDataWithPalette(surface->width, surface->height, graphicData, surface->dataPosition, surface->gifPalette32,
+                                            surface->gifPalette, &surface->hasGIFPalette, &hasTransparency);
+            }
+            else {
+                FileRead(&fileBuffer, 1); // Palette Size
+                // int has_pallete  = (fileBuffer & 0x80) >> 7;
+                // int colors       = ((fileBuffer & 0x70) >> 4) + 1;
+                int palette_size = (fileBuffer & 0x7) + 1;
+                if (palette_size > 0)
+                    palette_size = 1 << palette_size;
+                FileRead(&fileBuffer, 1); // BG Color index (thrown away)
+                FileRead(&fileBuffer, 1); // idk actually (still thrown away)
+
+                int c = 0;
+                byte clr[3];
+                do {
+                    ++c;
+                    FileRead(clr, 3);
+                } while (c != palette_size);
+
+                FileRead(&fileBuffer, 1);
+                while (fileBuffer != ',') FileRead(&fileBuffer, 1); // gif image start identifier
+
+                ushort fileBuffer2 = 0;
+                FileRead(&fileBuffer2, 2);
+                FileRead(&fileBuffer2, 2);
+                FileRead(&fileBuffer2, 2);
+                FileRead(&fileBuffer2, 2);
+                FileRead(&fileBuffer, 1);
+                bool interlaced = (fileBuffer & 0x40) >> 6;
+                if (fileBuffer >> 7 == 1) {
+                    int c = 0x80;
+                    do {
+                        ++c;
+                        FileRead(clr, 3);
+                    } while (c != 0x100);
+                }
+
+                ReadGifPictureData(surface->width, surface->height, interlaced, graphicData, surface->dataPosition);
+            }
+        }
+        else {
+            gfxDataPosition = 0;
+            PrintLog("WARNING: Exceeded max image size! Make the size shorter!");
+        }
+
+        CloseFile();
+        return true;
+    }
+    return false;
+}
+
+static void ReadGIFColorTable(PaletteEntry *palette32, ushort *palette, int colorCount)
+{
+    byte color[3];
+    for (int i = 0; i < colorCount; ++i) {
+        FileRead(color, 3);
+        palette32[i].r = color[0];
+        palette32[i].g = color[1];
+        palette32[i].b = color[2];
+        palette[i] = PACK_RGB888(color[0], color[1], color[2]);
+    }
+}
+
+void ReadGIFImageDataWithPalette(int width, int height, byte *gfxData, int offset, PaletteEntry *palette32, ushort *palette, bool *hasPalette,
+                                 bool *hasTransparency)
+{
+    memset(palette32, 0, sizeof(PaletteEntry) * PALETTE_COLOR_COUNT);
+    memset(palette, 0, sizeof(ushort) * PALETTE_COLOR_COUNT);
+    *hasPalette      = false;
+    *hasTransparency = false;
+
+    byte packed = 0;
+    byte ignored = 0;
+    FileRead(&packed, 1);
+    FileRead(&ignored, 1);
+    FileRead(&ignored, 1);
+
+    if (packed & 0x80) {
+        int colorCount = 1 << ((packed & 0x07) + 1);
+        ReadGIFColorTable(palette32, palette, colorCount);
+        *hasPalette = true;
+    }
+
+    byte transparentIndex = 0;
+    byte marker = 0;
+    FileRead(&marker, 1);
+    while (marker != ',') {
+        if (marker == ';')
+            return;
+
+        if (marker == '!') {
+            byte extensionLabel = 0;
+            FileRead(&extensionLabel, 1);
+            bool firstBlock = true;
+            while (true) {
+                byte blockSize = 0;
+                FileRead(&blockSize, 1);
+                if (!blockSize)
+                    break;
+
+                byte block[255];
+                FileRead(block, blockSize);
+                if (extensionLabel == 0xF9 && firstBlock && blockSize >= 4 && (block[0] & 0x01)) {
+                    transparentIndex = block[3];
+                    *hasTransparency = true;
+                }
+                firstBlock = false;
+            }
+        }
+
+        FileRead(&marker, 1);
+    }
+
+    ushort imageField = 0;
+    FileRead(&imageField, 2); // Image left
+    FileRead(&imageField, 2); // Image top
+    FileRead(&imageField, 2); // Image width
+    FileRead(&imageField, 2); // Image height
+    FileRead(&packed, 1);
+    bool interlaced = (packed & 0x40) != 0;
+    if (packed & 0x80) {
+        memset(palette32, 0, sizeof(PaletteEntry) * PALETTE_COLOR_COUNT);
+        memset(palette, 0, sizeof(ushort) * PALETTE_COLOR_COUNT);
+        int colorCount = 1 << ((packed & 0x07) + 1);
+        ReadGIFColorTable(palette32, palette, colorCount);
+        *hasPalette = true;
+    }
+
+    ReadGifPictureData(width, height, interlaced, gfxData, offset);
+
+    if (*hasTransparency && transparentIndex != 0) {
+        PaletteEntry color32 = palette32[0];
+        palette32[0] = palette32[transparentIndex];
+        palette32[transparentIndex] = color32;
+
+        ushort color = palette[0];
+        palette[0] = palette[transparentIndex];
+        palette[transparentIndex] = color;
+
+        int pixelCount = width * height;
+        for (int i = 0; i < pixelCount; ++i) {
+            byte *pixel = &gfxData[offset + i];
+            if (*pixel == 0)
+                *pixel = transparentIndex;
+            else if (*pixel == transparentIndex)
+                *pixel = 0;
+        }
+    }
+}
+
+int LoadGFXFile(const char *filePath, byte sheetID)
+{
+    FileInfo info;
+    if (LoadFile(filePath, &info)) {
+        GFXSurface *surface = &gfxSurface[sheetID];
+        StrCopy(surface->fileName, filePath);
+        surface->hasGIFPalette = false;
+
+        byte fileBuffer = 0;
+        FileRead(&fileBuffer, 1);
+        surface->width = fileBuffer << 8;
+        FileRead(&fileBuffer, 1);
+        surface->width += fileBuffer;
+        FileRead(&fileBuffer, 1);
+        surface->height = fileBuffer << 8;
+        FileRead(&fileBuffer, 1);
+        surface->height += fileBuffer;
+
+        byte clr[3];
+        for (int i = 0; i < 0xFF; ++i) FileRead(&clr, 3); // Palette
+
+        surface->dataPosition = gfxDataPosition;
+        byte *gfxData         = &graphicData[surface->dataPosition];
+        byte buf[3];
+        while (true) {
+            FileRead(&buf[0], 1);
+            if (buf[0] == 0xFF) {
+                FileRead(&buf[1], 1);
+                if (buf[1] == 0xFF) {
+                    break;
+                }
+                else {
+                    FileRead(&buf[2], 1);
+                    for (int i = 0; i < buf[2]; ++i) *gfxData++ = buf[1];
+                }
+            }
+            else {
+                *gfxData++ = buf[0];
+            }
+        }
+
+        if (gfxDataPosition >= GFXDATA_SIZE) {
+            gfxDataPosition = 0;
+            PrintLog("WARNING: Exceeded max gfx size!");
+        }
+
+        CloseFile();
+        return true;
+    }
+    return false;
+}
+int LoadRSVFile(const char *filePath, byte sheetID)
+{
+    FileInfo info;
+    if (LoadFile(filePath, &info)) {
+        GFXSurface *surface = &gfxSurface[sheetID];
+        StrCopy(surface->fileName, filePath);
+        surface->hasGIFPalette = false;
+
+        videoSurface      = sheetID;
+        currentVideoFrame = 0;
+
+        byte fileBuffer = 0;
+
+        FileRead(&fileBuffer, 1);
+        videoFrameCount = fileBuffer;
+        FileRead(&fileBuffer, 1);
+        videoFrameCount += fileBuffer << 8;
+
+        FileRead(&fileBuffer, 1);
+        videoWidth = fileBuffer;
+        FileRead(&fileBuffer, 1);
+        videoWidth += fileBuffer << 8;
+
+        FileRead(&fileBuffer, 1);
+        videoHeight = fileBuffer;
+        FileRead(&fileBuffer, 1);
+        videoHeight += fileBuffer << 8;
+
+        videoFilePos          = (int)GetFilePosition();
+        videoPlaying          = 2; // playing rsv
+        surface->width        = videoWidth;
+        surface->height       = videoHeight;
+        surface->dataPosition = gfxDataPosition;
+        gfxDataPosition += surface->width * surface->height;
+
+        if (gfxDataPosition >= GFXDATA_SIZE) {
+            gfxDataPosition = 0;
+            PrintLog("WARNING: Exceeded max gfx size!");
+        }
+
+        return true;
+    }
+    return false;
+}
+int LoadPVRFile(const char *filePath, byte sheetID)
+{
+    // ONLY READS "PVRTC 2bpp RGB" PVR FILES
+    FileInfo info;
+    if (LoadFile(filePath, &info)) {
+        GFXSurface *surface = &gfxSurface[sheetID];
+        StrCopy(surface->fileName, filePath);
+        surface->hasGIFPalette = false;
+
+        byte fileBuffer[2];
+
+        SetFilePosition(28);
+        FileRead(fileBuffer, 1);
+        int width = fileBuffer[0];
+        FileRead(fileBuffer, 1);
+        width |= fileBuffer[0] << 8;
+        FileRead(fileBuffer, 1);
+        int height = fileBuffer[0];
+        FileRead(fileBuffer, 1);
+        height = fileBuffer[0] << 8;
+
+        surface->width        = width;
+        surface->height       = height;
+        surface->dataPosition = gfxDataPosition;
+        gfxDataPosition += surface->width * surface->height;
+
+        if (gfxDataPosition >= GFXDATA_SIZE) {
+            gfxDataPosition = 0;
+            PrintLog("WARNING: Exceeded max image size! Make the size shorter!");
+        }
+
+#if RETRO_SOFTWARE_RENDER
+        surface->widthShift = 0;
+        int w               = surface->width;
+        while (w > 1) {
+            w >>= 1;
+            ++surface->widthShift;
+        }
+#endif
+
+        return false; // yeah I have no clue how to handle this, cd lite has this be loaded every frame on framebuffer update and does it that way
+
+        ushort *buffer = NULL;
+        for (int h = 0; h < height; ++h) {
+            for (int w = 0; w < width; ++w) {
+                FileRead(fileBuffer, 2);
+                buffer[w] = 2 * (fileBuffer[0] + (fileBuffer[1] << 8)) | 1;
+            }
+            buffer += width;
+        }
+        buffer += 0x400 - width;
+
+        CloseFile();
+        return true;
+    }
+    return false;
+}
